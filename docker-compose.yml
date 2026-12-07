@@ -118,9 +118,11 @@ services:
       OAUTH_TOKEN_URI: http://keycloak:8080/realms/fieldlink/protocol/openid-connect/token
       OAUTH_CLIENT_ID: connector
       OAUTH_CLIENT_SECRET: ${CONNECTOR_CLIENT_SECRET:-connector-dev-secret}
-      GITHUB_API_URL: ${GITHUB_API_URL:-http://github-mock:8090}
-      GITHUB_TOKEN: ${GITHUB_TOKEN:-mock-github-token}
-      GITHUB_REPO: ${GITHUB_REPO:-fieldlink-demo/field-reports}
+      # Host-side names carry a FIELDLINK_ prefix: GitHub Actions sets GITHUB_API_URL on every
+      # runner, which would silently point the connector at api.github.com.
+      GITHUB_API_URL: ${FIELDLINK_GITHUB_API_URL:-http://github-mock:8090}
+      GITHUB_TOKEN: ${FIELDLINK_GITHUB_TOKEN:-mock-github-token}
+      GITHUB_REPO: ${FIELDLINK_GITHUB_REPO:-fieldlink-demo/field-reports}
     ports:
       - "127.0.0.1:18081:8081"
     mem_limit: 320m
@@ -158,7 +160,7 @@ services:
       timeout: 3s
       retries: 20
 
-  # Stand-in for api.github.com. Point GITHUB_API_URL at the real API to use GitHub instead.
+  # Stand-in for api.github.com. Set FIELDLINK_GITHUB_API_URL to the real API to use GitHub instead.
   github-mock:
     build:
       context: services/github-mock
@@ -166,7 +168,7 @@ services:
     image: fieldlink/github-mock:local
     restart: unless-stopped
     environment:
-      MOCK_GITHUB_TOKEN: ${GITHUB_TOKEN:-mock-github-token}
+      MOCK_GITHUB_TOKEN: ${FIELDLINK_GITHUB_TOKEN:-mock-github-token}
       WEBHOOK_URL: http://ingest-api:8000/v1/webhooks/github
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-webhook-dev-secret}
       PUBLIC_URL: http://localhost:18090
@@ -213,8 +215,8 @@ services:
       - --env-var=connector_client_secret=${CONNECTOR_CLIENT_SECRET:-connector-dev-secret}
       - --env-var=operator_client_secret=${OPERATOR_CLI_CLIENT_SECRET:-operator-cli-dev-secret}
       - --env-var=webhook_secret=${WEBHOOK_SECRET:-webhook-dev-secret}
-      - --env-var=github_token=${GITHUB_TOKEN:-mock-github-token}
-      - --env-var=github_repo=${GITHUB_REPO:-fieldlink-demo/field-reports}
+      - --env-var=github_token=${FIELDLINK_GITHUB_TOKEN:-mock-github-token}
+      - --env-var=github_repo=${FIELDLINK_GITHUB_REPO:-fieldlink-demo/field-reports}
       - --color=on
 
   # Browser end-to-end tests. Host networking lets the browser reach the UI, Keycloak and the
@@ -231,8 +233,8 @@ services:
       GITHUB_ACTIONS: ${GITHUB_ACTIONS:-}
       DEVICE_CLIENT_SECRET: ${DEVICE_SIM_CLIENT_SECRET:-device-sim-dev-secret}
       OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-operator}
-      GITHUB_TOKEN: ${GITHUB_TOKEN:-mock-github-token}
-      GITHUB_REPO: ${GITHUB_REPO:-fieldlink-demo/field-reports}
+      GITHUB_TOKEN: ${FIELDLINK_GITHUB_TOKEN:-mock-github-token}
+      GITHUB_REPO: ${FIELDLINK_GITHUB_REPO:-fieldlink-demo/field-reports}
     volumes:
       - ./e2e/artifacts:/e2e/artifacts
 

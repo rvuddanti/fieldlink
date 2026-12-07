@@ -35,14 +35,20 @@ def newman_failures() -> list[tuple[str, str]]:
     return failures
 
 
-def service_logs(service: str, lines: int = 60) -> str:
+def service_logs(service: str, lines: int = 40) -> str:
+    """The service's last log lines, without stack-trace frames, which would crowd out the messages."""
     result = subprocess.run(
-        ["docker", "compose", "logs", "--no-color", "--no-log-prefix", "--tail", str(lines), service],
+        ["docker", "compose", "logs", "--no-color", "--no-log-prefix", "--tail", "400", service],
         capture_output=True,
         text=True,
         check=False,
     )
-    return (result.stdout + result.stderr).strip()
+    kept = [
+        line
+        for line in (result.stdout + result.stderr).splitlines()
+        if line.strip() and not line.lstrip().startswith(("at ", "... ")) and "~[" not in line
+    ]
+    return "\n".join(kept[-lines:])
 
 
 def main() -> None:

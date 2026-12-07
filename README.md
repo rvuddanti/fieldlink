@@ -120,8 +120,9 @@ The GitHub mock answers every 4th create with `429 Retry-After: 2`
 ## Use real GitHub
 
 1. Create a fine-grained personal access token with **Issues: read and write** on one repository.
-2. In `.env` (copy `.env.example`): `GITHUB_API_URL=https://api.github.com`,
-   `GITHUB_TOKEN=<token>`, `GITHUB_REPO=<owner>/<repo>`.
+2. In `.env` (copy `.env.example`): `FIELDLINK_GITHUB_API_URL=https://api.github.com`,
+   `FIELDLINK_GITHUB_TOKEN=<token>`, `FIELDLINK_GITHUB_REPO=<owner>/<repo>`. The prefix keeps
+   them apart from the `GITHUB_*` variables GitHub Actions sets on its runners.
 3. To receive webhooks locally, forward them with a tunnel (for example `smee.io`) to
    `http://localhost:18000/v1/webhooks/github`, content type JSON, events "Issues", secret =
    `WEBHOOK_SECRET`.

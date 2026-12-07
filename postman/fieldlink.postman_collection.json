@@ -474,7 +474,7 @@
                   "} else {",
                   "  pm.collectionVariables.set('poll_count', 0);",
                   "  pm.test('the connector created a ticket', () => {",
-                  "    pm.expect(r.status).to.eql('ticketed');",
+                  "    pm.expect(r.status, 'report status (last_error: ' + r.last_error + ')').to.eql('ticketed');",
                   "    pm.expect(r.ticket_number).to.be.a('number');",
                   "    pm.expect(r.ticket_url).to.match(/^https?:\\/\\//);",
                   "  });",
