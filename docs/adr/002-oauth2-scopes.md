@@ -30,6 +30,13 @@ Keycloak is the authorisation server for realm `fieldlink`.
   requested inside the compose network and from the host validate the same way.
 - The connector uses Spring Security's OAuth2 client (`AuthorizedClientServiceOAuth2AuthorizedClientManager`)
   to cache its token and renew it before expiry. A 401 from the API evicts the cached token.
+- The operator UI (`web-ui/`, React) uses `oidc-client-ts`. It has no client secret, so PKCE
+  protects the code exchange. Tokens live in `sessionStorage` (one tab, gone when it closes),
+  and are renewed silently before expiry. Keycloak accepts redirects only to the UI's own
+  origins. nginx serves the UI and proxies `/v1/` to the API, so the browser calls the API on
+  the same origin; its CSP allows `connect-src` to that origin and Keycloak only.
+- Sign-out ends the Keycloak session as well as the local one (RP-initiated logout).
+  The Playwright suite checks the PKCE parameters, the token storage and the logout.
 
 ## Consequences
 

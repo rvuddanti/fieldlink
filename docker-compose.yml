@@ -89,7 +89,6 @@ services:
       OIDC_JWKS_URL: http://keycloak:8080/realms/fieldlink/protocol/openid-connect/certs
       OIDC_AUDIENCE: fieldlink-ingest
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-webhook-dev-secret}
-      PUBLIC_BASE_URL: http://localhost:18000
     ports:
       - "127.0.0.1:18000:8000"
     mem_limit: 192m
@@ -136,6 +135,28 @@ services:
       timeout: 5s
       retries: 40
       start_period: 20s
+
+  # React + TypeScript operator UI (OIDC code + PKCE), served by nginx, which also forwards
+  # /v1 to the ingest API so the browser talks to one origin.
+  web-ui:
+    build:
+      context: web-ui
+      target: runtime
+    image: fieldlink/web-ui:local
+    restart: unless-stopped
+    environment:
+      OIDC_ORIGIN: http://localhost:18080
+      INGEST_API_URL: http://ingest-api:8000
+    ports:
+      - "127.0.0.1:18001:80"
+    mem_limit: 64m
+    depends_on:
+      ingest-api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   # Stand-in for api.github.com. Point GITHUB_API_URL at the real API to use GitHub instead.
   github-mock:
@@ -192,6 +213,24 @@ services:
       - --env-var=github_token=${GITHUB_TOKEN:-mock-github-token}
       - --env-var=github_repo=${GITHUB_REPO:-fieldlink-demo/field-reports}
       - --color=on
+
+  # Browser end-to-end tests. Host networking lets the browser reach the UI, Keycloak and the
+  # GitHub mock on the same localhost URLs a person uses, which the OIDC redirects require.
+  playwright:
+    profiles: ["tools"]
+    build:
+      context: e2e
+    image: fieldlink/e2e:local
+    network_mode: host
+    ipc: host
+    environment:
+      CI: ${CI:-}
+      DEVICE_CLIENT_SECRET: ${DEVICE_SIM_CLIENT_SECRET:-device-sim-dev-secret}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-operator}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-mock-github-token}
+      GITHUB_REPO: ${GITHUB_REPO:-fieldlink-demo/field-reports}
+    volumes:
+      - ./e2e/artifacts:/e2e/artifacts
 
 volumes:
   pgdata:

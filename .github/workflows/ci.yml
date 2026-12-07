@@ -26,19 +26,35 @@ jobs:
       - name: connector-core and app tests (JUnit)
         run: docker build --target test -f services/connector/Dockerfile .
 
+  web-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Type-check and bundle (tsc + Vite)
+        run: docker build --target build web-ui
+
   e2e:
     runs-on: ubuntu-latest
-    needs: [ingest-api, github-mock, connector]
+    needs: [ingest-api, github-mock, connector, web-ui]
     steps:
       - uses: actions/checkout@v4
       - name: Build images
         run: scripts/build.sh
       - name: Start the stack
         run: docker compose up -d --no-build --wait --wait-timeout 300
-      - name: Postman collection (Newman)
-        run: scripts/e2e.sh
+      - name: API (Postman collection, Newman)
+        run: scripts/e2e.sh api
+      - name: UI (Playwright, Chromium)
+        run: scripts/e2e.sh ui
       - name: Simulated devices
         run: docker compose run --rm --no-deps device-sim --count 3 --replay
+      - name: Playwright report and traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: e2e/artifacts/
+          retention-days: 7
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail 200

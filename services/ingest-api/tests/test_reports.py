@@ -106,10 +106,3 @@ def test_operator_lists_and_filters(client):
 def test_unknown_report_is_404(client):
     response = client.get("/v1/reports/00000000-0000-0000-0000-000000000000", headers=bearer(scope="reports:read"))
     assert response.status_code == 404
-
-
-def test_operator_ui_embeds_oidc_config(client):
-    response = client.get("/ui")
-    assert response.status_code == 200
-    assert '"clientId": "operator-ui"' in response.text
-    assert "__CONFIG__" not in response.text

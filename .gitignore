@@ -6,3 +6,6 @@
 **/.pytest_cache/
 **/.venv/
 newman/
+**/node_modules/
+web-ui/dist/
+e2e/artifacts/

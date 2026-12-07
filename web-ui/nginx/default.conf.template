@@ -1,0 +1,30 @@
+# Rendered by the nginx image at start-up: ${OIDC_ORIGIN} and ${INGEST_API_URL} come from the
+# container environment. nginx variables such as $uri are left alone.
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy no-referrer always;
+    # The browser talks to this origin (UI + API) and to the identity provider (token endpoint).
+    add_header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${OIDC_ORIGIN}; frame-ancestors 'none'; base-uri 'self'; form-action 'self' ${OIDC_ORIGIN}" always;
+
+    # Same-origin API: no CORS, and the bearer token is sent by the app, not by cookies.
+    location /v1/ {
+        proxy_pass ${INGEST_API_URL};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+    }
+
+    location / {
+        try_files $uri /index.html;
+    }
+}

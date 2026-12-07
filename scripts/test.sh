@@ -5,11 +5,12 @@ cd "$(dirname "$0")/.."
 
 run() {
   echo "==> $1"
-  docker build -q --target test -f "$2" "$3" > /dev/null
+  docker build -q --target "${4:-test}" -f "$2" "$3" > /dev/null
   echo "    passed"
 }
 
 run "ingest-api (pytest)"     services/ingest-api/Dockerfile  .
 run "github-mock (pytest)"    services/github-mock/Dockerfile services/github-mock
 run "connector (JUnit)"       services/connector/Dockerfile   .
+run "web-ui (tsc + vite)"     web-ui/Dockerfile               web-ui    build
 echo "all test suites passed"

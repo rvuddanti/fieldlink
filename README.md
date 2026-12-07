@@ -4,7 +4,8 @@ A small, production-shaped **integration hub**: simulated set-top boxes send dia
 reports to a **Python/FastAPI** API, a **Kotlin/Spring Boot** connector turns each report into
 a **GitHub issue**, and closing the issue resolves the report through a **signed webhook**.
 Every call is authenticated with **OAuth2 / OIDC tokens from Keycloak**, and the whole flow
-is tested with a **Postman collection run by Newman** in CI.
+is tested in CI with a **Postman collection run by Newman** and **Playwright** browser tests
+against a **React + TypeScript** operator dashboard.
 
 Everything runs locally in Docker at no cost. GitHub is replaced by a bundled mock unless
 you point the connector at the real API.
@@ -20,7 +21,8 @@ flowchart LR
     con -- "5 create issue" --> gh["GitHub Issues API<br/>(or the mock)"]
     con -- "PUT ticket (JWT)" --> api
     gh -- "6 issues.closed webhook (HMAC)" --> api
-    ui["Operator UI<br/>OIDC code + PKCE"] -- "GET /v1/reports" --> api
+    ui["Operator UI<br/>(React, TypeScript)"] -- "OIDC code + PKCE" --> kc
+    ui -- "GET /v1/reports + JWT" --> api
 ```
 
 ## What it demonstrates
@@ -29,7 +31,7 @@ flowchart LR
 | --- | --- |
 | REST API design, JSON validation, OpenAPI | `services/ingest-api` (FastAPI + Pydantic; `/docs`) |
 | OAuth2 client credentials, JWT validation (JWKS, `iss`, `aud`, `exp`), scopes | `fieldlink_ingest/auth.py`, `infra/keycloak/fieldlink-realm.json`, [ADR-002](docs/adr/002-oauth2-scopes.md) |
-| OIDC authorisation code + PKCE in a browser | `fieldlink_ingest/static/ui.html` |
+| OIDC authorisation code + PKCE in a single-page app | `web-ui/` (React 19, TypeScript, Vite, `oidc-client-ts`; served by nginx) |
 | Token caching and renewal in a Java/Kotlin client | `connector/app/.../config/ConnectorConfig.kt` (Spring Security OAuth2 client) |
 | Third-party API integration: rate limits, `Retry-After`, error mapping | `connector/app/.../adapters/github/GitHubTicketTarget.kt` |
 | Reusable integration framework | `connector/core` (retry policy, failure taxonomy, `TicketTarget` contract) |
@@ -38,6 +40,7 @@ flowchart LR
 | Webhooks with HMAC-SHA256 signatures | `fieldlink_ingest/webhooks.py`, `services/github-mock` |
 | Message contract shared across languages | `contracts/report-queued.v1.schema.json`, tested from Python and Kotlin |
 | API testing with Postman / Newman | `postman/` |
+| Browser end-to-end tests: sign-in, PKCE, report lifecycle | `e2e/` (Playwright, TypeScript) |
 
 ## Run it
 
@@ -46,18 +49,25 @@ Needs Docker with Compose. Works with the classic builder (no buildx). About 2 G
 ```bash
 scripts/up.sh        # build images, start everything, wait until healthy (~2 min first time)
 scripts/demo.sh      # 6 simulated devices send reports (one is replayed to show idempotency)
-scripts/e2e.sh       # run the Postman collection with Newman
-scripts/test.sh      # unit and contract tests (pytest, JUnit) inside Docker
+scripts/e2e.sh       # Newman (API) then Playwright (UI); `scripts/e2e.sh ui` for one of them
+scripts/test.sh      # unit and contract tests (pytest, JUnit) and the UI type-check, inside Docker
 scripts/down.sh      # stop (add --purge to delete data)
 ```
 
 | Open | URL | Sign in |
 | --- | --- | --- |
-| Operator UI | http://localhost:18000/ui | `operator` / `operator` |
+| Operator UI | http://localhost:18001 | `operator` / `operator` |
 | API docs (Swagger) | http://localhost:18000/docs | Authorize with a token |
 | GitHub mock | http://localhost:18090 | none; close an issue to fire the webhook |
 | Keycloak admin | http://localhost:18080 | `admin` / `admin` |
 | RabbitMQ | http://localhost:15673 | `fieldlink` / `fieldlink` |
+
+Playwright writes an HTML report, plus a trace, screenshot and video for any failing test, to
+`e2e/artifacts/`. Open the report with `npx playwright show-report e2e/artifacts/report`.
+
+To work on the UI with hot reload, keep the stack running and start Vite on the host:
+`cd web-ui && npm ci && npm run dev`, then open http://localhost:5173 (Keycloak already
+allows that redirect URI).
 
 On Windows with Docker Engine inside WSL 2, WSL stops the VM a few seconds after the last WSL
 terminal closes, and the stack stops with it. Keep a WSL terminal open while you use it. The
@@ -108,6 +118,8 @@ services/ingest-api/    FastAPI: domain, service, ports, adapters (Postgres, Rab
 services/connector/     Gradle multi-module: core (framework-free) + app (Spring Boot)
 services/github-mock/   GitHub Issues API stand-in with fault injection and webhooks
 services/device-sim/    OAuth2 client that sends reports
+web-ui/                 operator dashboard: React + TypeScript (Vite), nginx proxy to the API
+e2e/                    Playwright + TypeScript browser tests
 postman/                collection + docker/local environments
 docs/adr/               design decisions
 ```

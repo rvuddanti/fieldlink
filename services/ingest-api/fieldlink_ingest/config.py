@@ -17,8 +17,6 @@ class Settings:
     oidc_jwks_url: str
     oidc_audience: str
     webhook_secret: str
-    ui_client_id: str = "operator-ui"
-    public_base_url: str = "http://localhost:18000"
     outbox_interval_seconds: float = 5.0
 
     @classmethod
@@ -30,7 +28,5 @@ class Settings:
             oidc_jwks_url=_required("OIDC_JWKS_URL"),
             oidc_audience=os.environ.get("OIDC_AUDIENCE", "fieldlink-ingest"),
             webhook_secret=_required("WEBHOOK_SECRET"),
-            ui_client_id=os.environ.get("UI_CLIENT_ID", "operator-ui"),
-            public_base_url=os.environ.get("PUBLIC_BASE_URL", "http://localhost:18000"),
             outbox_interval_seconds=float(os.environ.get("OUTBOX_INTERVAL_SECONDS", "5")),
         )

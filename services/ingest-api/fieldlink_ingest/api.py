@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from importlib import resources
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -276,7 +275,7 @@ async def github_webhook(
     return {"report_id": str(report.id), "status": report.status}
 
 
-# --------------------------------------------------------------------------- ops + UI
+# --------------------------------------------------------------------------- ops
 
 
 @router.get("/healthz", tags=["ops"], include_in_schema=False)
@@ -290,16 +289,3 @@ async def readyz(request: Request):
     broker = request.app.state.publisher.is_ready()
     body = {"database": db, "broker": broker}
     return JSONResponse(body, status_code=200 if db and broker else 503)
-
-
-@router.get("/ui", response_class=HTMLResponse, include_in_schema=False)
-async def operator_ui(request: Request) -> HTMLResponse:
-    settings = request.app.state.settings
-    config = {
-        "issuer": settings.oidc_issuer,
-        "clientId": settings.ui_client_id,
-        "redirectUri": f"{settings.public_base_url}/ui",
-    }
-    page = resources.files("fieldlink_ingest").joinpath("static/ui.html").read_text(encoding="utf-8")
-    # The config is JSON inside a <script>; "<" is escaped so it cannot close the tag.
-    return HTMLResponse(page.replace("__CONFIG__", json.dumps(config).replace("<", "\\u003c")))
