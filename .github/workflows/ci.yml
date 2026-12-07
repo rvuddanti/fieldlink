@@ -5,33 +5,36 @@ on:
     branches: [main]
   pull_request:
 
+# Each test step runs through run_annotated.sh: when it fails, the failing lines are raised
+# as an annotation on the run, so the cause is visible without opening the job log.
 jobs:
   ingest-api:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unit, auth and contract tests (pytest)
-        run: docker build --target test -f services/ingest-api/Dockerfile .
+      - name: Architecture rules (import-linter), unit, auth and contract tests (pytest)
+        run: .github/scripts/run_annotated.sh "ingest-api tests" docker build --progress=plain --target test -f services/ingest-api/Dockerfile .
 
   github-mock:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build --target test services/github-mock
+      - name: Tests (pytest)
+        run: .github/scripts/run_annotated.sh "github-mock tests" docker build --progress=plain --target test services/github-mock
 
   connector:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: connector-core and app tests (JUnit)
-        run: docker build --target test -f services/connector/Dockerfile .
+      - name: connector-core and app tests, architecture rules (JUnit, ArchUnit)
+        run: .github/scripts/run_annotated.sh "connector tests" docker build --progress=plain --target test -f services/connector/Dockerfile .
 
   web-ui:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Type-check and bundle (tsc + Vite)
-        run: docker build --target build web-ui
+        run: .github/scripts/run_annotated.sh "web-ui build" docker build --progress=plain --target build web-ui
 
   e2e:
     runs-on: ubuntu-latest
@@ -39,11 +42,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build images
-        run: scripts/build.sh
+        run: .github/scripts/run_annotated.sh "image build" scripts/build.sh
       - name: Start the stack
         run: docker compose up -d --no-build --wait --wait-timeout 300
       - name: API (Postman collection, Newman)
-        run: scripts/e2e.sh api
+        run: .github/scripts/run_annotated.sh "Newman" scripts/e2e.sh api
       - name: UI (Playwright, Chromium)
         run: scripts/e2e.sh ui
       - name: Simulated devices
