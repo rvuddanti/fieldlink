@@ -13,7 +13,7 @@ from ..ports import PublishError
 
 log = logging.getLogger(__name__)
 
-# Must match the connector's declarations exactly (connector/app/.../AmqpConfig.kt).
+# Must match the connector's declarations exactly (connector/app/.../messaging/Topology.kt).
 EXCHANGE = "fieldlink.reports"
 DEAD_LETTER_EXCHANGE = "fieldlink.reports.dlx"
 QUEUE = "reports.ticketing"
@@ -23,6 +23,8 @@ DEAD_ROUTING_KEY = "report.dead"
 
 
 class RabbitPublisher:
+    """Implements EventPublisher, Lifecycle and HealthIndicator (ports.py)."""
+
     def __init__(self, url: str) -> None:
         self._url = url
         self._connection: AbstractRobustConnection | None = None
@@ -55,11 +57,14 @@ class RabbitPublisher:
         if self._connection:
             await self._connection.close()
 
-    def is_ready(self) -> bool:
+    def _connected(self) -> bool:
         return self._connection is not None and not self._connection.is_closed
 
+    async def is_ready(self) -> bool:
+        return self._connected()
+
     async def publish(self, event: dict) -> None:
-        if self._exchange is None or not self.is_ready():
+        if self._exchange is None or not self._connected():
             raise PublishError("not connected to RabbitMQ")
         message = aio_pika.Message(
             body=json.dumps(event).encode(),

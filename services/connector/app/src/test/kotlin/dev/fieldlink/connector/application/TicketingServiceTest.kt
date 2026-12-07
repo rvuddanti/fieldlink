@@ -1,7 +1,5 @@
 package dev.fieldlink.connector.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import dev.fieldlink.connector.core.IdempotentTicketWriter
 import dev.fieldlink.connector.core.PermanentFailure
 import dev.fieldlink.connector.core.RetriesExhausted
@@ -14,15 +12,22 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import java.io.File
 import java.time.Duration
 
 class TicketingServiceTest {
     private val retry = RetryPolicy(maxAttempts = 3, initialDelay = Duration.ZERO, jitter = 0.0, sleeper = {})
 
-    private val report: ReportQueued = ObjectMapper().registerKotlinModule().readValue(
-        File(System.getProperty("contracts.dir"), "samples/report-queued.v1.json"),
-        ReportQueued::class.java,
+    private val report = ReportQueued(
+        reportId = "6f1c2a40-0b7e-4c55-9a51-2f4f4a0c1e01",
+        deviceId = "stb-00042",
+        firmwareVersion = "14.2.7",
+        category = "video",
+        severity = "high",
+        summary = "Playback stalls after HDMI resolution change",
+        details = "Decoder underflow after 3 s.",
+        attributes = mapOf("operator" to "op-uk-1"),
+        occurredAt = "2026-12-07T09:15:00Z",
+        submittedBy = "device-sim",
     )
 
     private class FakeIngest(var status: String? = "queued") : IngestPort {
@@ -50,7 +55,7 @@ class TicketingServiceTest {
         TicketingService(ingest, IdempotentTicketWriter(target, retry), retry)
 
     @Test
-    fun `the shared contract sample maps to a ticket request`() {
+    fun `a report maps to a ticket request`() {
         val request = report.toTicketRequest()
         assertEquals("fieldlink-report:${report.reportId}", request.idempotencyKey)
         assertEquals("[HIGH] video: Playback stalls after HDMI resolution change", request.title)

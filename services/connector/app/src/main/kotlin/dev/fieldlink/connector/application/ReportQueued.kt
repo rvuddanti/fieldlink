@@ -1,15 +1,12 @@
 package dev.fieldlink.connector.application
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties
-import com.fasterxml.jackson.databind.PropertyNamingStrategies
-import com.fasterxml.jackson.databind.annotation.JsonNaming
 import dev.fieldlink.connector.core.TicketRequest
 
-/** contracts/report-queued.v1.schema.json */
-@JsonIgnoreProperties(ignoreUnknown = true)
-@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+/**
+ * A report waiting for a ticket, as the use case sees it. Plain Kotlin: how it arrives
+ * (RabbitMQ, JSON, schema versions) is the messaging adapter's business (ReportQueuedMessage).
+ */
 data class ReportQueued(
-    val schema: String,
     val reportId: String,
     val deviceId: String,
     val firmwareVersion: String,
@@ -47,9 +44,5 @@ data class ReportQueued(
             body = body,
             labels = listOf("fieldlink", "severity:$severity", "category:$category"),
         )
-    }
-
-    companion object {
-        const val SCHEMA_V1 = "fieldlink.report-queued.v1"
     }
 }

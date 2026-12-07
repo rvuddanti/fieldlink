@@ -68,6 +68,8 @@ def _to_report(row: dict) -> Report:
 
 
 class PostgresReportRepository:
+    """Implements ReportRepository, Lifecycle and HealthIndicator (ports.py)."""
+
     def __init__(self, conninfo: str) -> None:
         self._pool = AsyncConnectionPool(conninfo, min_size=1, max_size=5, open=False, kwargs={"row_factory": dict_row})
 
@@ -79,7 +81,7 @@ class PostgresReportRepository:
     async def close(self) -> None:
         await self._pool.close()
 
-    async def ping(self) -> bool:
+    async def is_ready(self) -> bool:
         try:
             async with self._pool.connection(timeout=2) as conn:
                 await conn.execute("SELECT 1")

@@ -1,5 +1,6 @@
 package dev.fieldlink.connector.config
 
+import dev.fieldlink.connector.messaging.Topology
 import org.springframework.amqp.core.Binding
 import org.springframework.amqp.core.BindingBuilder
 import org.springframework.amqp.core.DirectExchange
@@ -8,16 +9,7 @@ import org.springframework.amqp.core.QueueBuilder
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 
-/** Names and arguments must match ingest-api (fieldlink_ingest/adapters/rabbitmq.py). */
-object Topology {
-    const val EXCHANGE = "fieldlink.reports"
-    const val DEAD_LETTER_EXCHANGE = "fieldlink.reports.dlx"
-    const val QUEUE = "reports.ticketing"
-    const val DEAD_LETTER_QUEUE = "reports.ticketing.dlq"
-    const val ROUTING_KEY = "report.queued"
-    const val DEAD_ROUTING_KEY = "report.dead"
-}
-
+/** Declares the RabbitMQ topology named in messaging/Topology.kt. */
 @Configuration
 class AmqpConfig {
     @Bean

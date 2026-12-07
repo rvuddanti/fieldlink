@@ -12,4 +12,4 @@ echo "waiting for the connector to create tickets..."
 sleep 8
 docker compose logs --no-log-prefix --since 60s connector | grep -E "ReportListener|retrying" | sed -E 's/^.*(ReportListener|connector\.retry) *: //' || true
 echo
-echo "Open http://localhost:18000/ui to see the reports, and http://localhost:18090 to close an issue."
+echo "Open http://localhost:18001 to see the reports, and http://localhost:18090 to close an issue."

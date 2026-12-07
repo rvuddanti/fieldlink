@@ -1,9 +1,7 @@
 package dev.fieldlink.connector.messaging
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import dev.fieldlink.connector.application.ReportQueued
 import dev.fieldlink.connector.application.TicketingService
-import dev.fieldlink.connector.config.Topology
 import dev.fieldlink.connector.core.IntegrationFailure
 import org.slf4j.LoggerFactory
 import org.springframework.amqp.AmqpRejectAndDontRequeueException
@@ -21,15 +19,16 @@ class ReportListener(private val service: TicketingService, private val mapper: 
 
     @RabbitListener(queues = [Topology.QUEUE])
     fun onMessage(message: Message) {
-        val report = try {
-            mapper.readValue(message.body, ReportQueued::class.java)
+        val event = try {
+            mapper.readValue(message.body, ReportQueuedMessage::class.java)
         } catch (e: Exception) {
             log.error("unreadable message {}: {}", message.messageProperties.messageId, e.message)
             throw AmqpRejectAndDontRequeueException("unreadable message", e)
         }
-        if (report.schema != ReportQueued.SCHEMA_V1) {
-            throw AmqpRejectAndDontRequeueException("unsupported schema ${report.schema}")
+        if (!event.isSupported) {
+            throw AmqpRejectAndDontRequeueException("unsupported schema ${event.schema}")
         }
+        val report = event.toReport()
         try {
             val outcome = service.process(report)
             log.info("report {} -> {}", report.reportId, outcome)

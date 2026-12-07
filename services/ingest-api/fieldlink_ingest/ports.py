@@ -1,4 +1,11 @@
-"""Interfaces the application layer depends on. Adapters implement them."""
+"""Interfaces the application layer depends on. Adapters implement them.
+
+Each interface serves one kind of caller:
+- ReportRepository and EventPublisher: the use cases in service.py.
+- Lifecycle: the composition root (app.py), which opens and closes adapters.
+- HealthIndicator: the /readyz endpoint.
+An adapter usually implements several of them; no caller sees more than it needs.
+"""
 
 from __future__ import annotations
 
@@ -14,12 +21,6 @@ class PublishError(Exception):
 
 
 class ReportRepository(Protocol):
-    async def start(self) -> None: ...
-
-    async def close(self) -> None: ...
-
-    async def ping(self) -> bool: ...
-
     async def insert(self, report: Report) -> bool:
         """Store a new report. False when (client_id, idempotency_key) already exists."""
         ...
@@ -40,12 +41,16 @@ class ReportRepository(Protocol):
 
 
 class EventPublisher(Protocol):
+    async def publish(self, event: dict) -> None:
+        """Publish with broker confirmation. Raises PublishError on failure."""
+        ...
+
+
+class Lifecycle(Protocol):
     async def start(self) -> None: ...
 
     async def close(self) -> None: ...
 
-    def is_ready(self) -> bool: ...
 
-    async def publish(self, event: dict) -> None:
-        """Publish with broker confirmation. Raises PublishError on failure."""
-        ...
+class HealthIndicator(Protocol):
+    async def is_ready(self) -> bool: ...

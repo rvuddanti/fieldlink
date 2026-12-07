@@ -20,4 +20,5 @@ RUN pip install --no-cache-dir -r requirements-dev.txt
 COPY contracts /contracts
 COPY services/ingest-api/tests ./tests
 ENV CONTRACTS_DIR=/contracts
-RUN python -m pytest -q
+# Architecture rules first (pyproject.toml, ADR-004), then the tests.
+RUN lint-imports && python -m pytest -q

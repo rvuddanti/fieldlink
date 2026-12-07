@@ -6,6 +6,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY playwright.config.ts tsconfig.json ./
 COPY tests ./tests
+COPY screenshots ./screenshots
 # Playwright only strips types when it runs, so check them when the image is built.
 RUN npx tsc -p .
 ENTRYPOINT ["npx", "playwright", "test"]

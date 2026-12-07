@@ -14,6 +14,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 
 from .auth import SCOPE_READ, SCOPE_SYNC, SCOPE_WRITE, AuthError, Principal
 from .domain import Category, IdempotencyConflict, NewReport, Report, ReportNotFound, ReportStatus, Severity
+from .ports import HealthIndicator
 from .service import ReportService
 from .webhooks import verify_signature
 
@@ -285,7 +286,6 @@ async def healthz():
 
 @router.get("/readyz", tags=["ops"], include_in_schema=False)
 async def readyz(request: Request):
-    db = await request.app.state.repository.ping()
-    broker = request.app.state.publisher.is_ready()
-    body = {"database": db, "broker": broker}
-    return JSONResponse(body, status_code=200 if db and broker else 503)
+    indicators: dict[str, HealthIndicator] = request.app.state.health
+    body = {name: await indicator.is_ready() for name, indicator in indicators.items()}
+    return JSONResponse(body, status_code=200 if all(body.values()) else 503)

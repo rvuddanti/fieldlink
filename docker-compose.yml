@@ -199,13 +199,16 @@ services:
   newman:
     profiles: ["tools"]
     image: postman/newman:6-alpine
-    working_dir: /etc/newman
+    working_dir: /work
     volumes:
-      - ./postman:/etc/newman:ro
+      - ./postman:/work/postman:ro
+      - ./newman:/work/out   # JUnit report, used by CI to annotate failures
     command:
       - run
-      - fieldlink.postman_collection.json
-      - --environment=docker.postman_environment.json
+      - postman/fieldlink.postman_collection.json
+      - --environment=postman/docker.postman_environment.json
+      - --reporters=cli,junit
+      - --reporter-junit-export=out/newman-junit.xml
       - --env-var=device_client_secret=${DEVICE_SIM_CLIENT_SECRET:-device-sim-dev-secret}
       - --env-var=connector_client_secret=${CONNECTOR_CLIENT_SECRET:-connector-dev-secret}
       - --env-var=operator_client_secret=${OPERATOR_CLI_CLIENT_SECRET:-operator-cli-dev-secret}
@@ -225,6 +228,7 @@ services:
     ipc: host
     environment:
       CI: ${CI:-}
+      GITHUB_ACTIONS: ${GITHUB_ACTIONS:-}
       DEVICE_CLIENT_SECRET: ${DEVICE_SIM_CLIENT_SECRET:-device-sim-dev-secret}
       OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-operator}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-mock-github-token}

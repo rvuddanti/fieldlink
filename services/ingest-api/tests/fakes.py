@@ -18,7 +18,7 @@ class InMemoryReportRepository:
 
     async def close(self) -> None: ...
 
-    async def ping(self) -> bool:
+    async def is_ready(self) -> bool:
         return True
 
     async def insert(self, report: Report) -> bool:
@@ -69,7 +69,7 @@ class RecordingPublisher:
 
     async def close(self) -> None: ...
 
-    def is_ready(self) -> bool:
+    async def is_ready(self) -> bool:
         return not self.failing
 
     async def publish(self, event: dict) -> None:

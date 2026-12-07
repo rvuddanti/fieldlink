@@ -14,12 +14,29 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   outputDir: "artifacts/test-results",
-  reporter: [["list"], ["html", { outputFolder: "artifacts/report", open: "never" }]],
+  // In GitHub Actions, failures also appear as annotations on the run and the pull request.
+  reporter: [
+    ...(process.env.GITHUB_ACTIONS ? ([["github"]] as const) : []),
+    ["list"],
+    ["html", { outputFolder: "artifacts/report", open: "never" }],
+  ],
   use: {
     baseURL: process.env.UI_URL ?? "http://localhost:18001",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    // README images; only with SCREENSHOTS=1 (scripts/screenshots.sh), never in the test run.
+    ...(process.env.SCREENSHOTS
+      ? [
+          {
+            name: "screenshots",
+            testDir: "./screenshots",
+            use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 },
+          },
+        ]
+      : []),
+  ],
 });

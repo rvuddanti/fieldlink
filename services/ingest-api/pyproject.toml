@@ -5,3 +5,55 @@ requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# Architecture rules (ADR-004), checked by `lint-imports` in the Docker test stage and CI.
+# Dependencies point inwards: composition root -> HTTP -> use cases -> ports -> domain.
+[tool.importlinter]
+root_package = "fieldlink_ingest"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers: app -> api -> service -> ports -> domain"
+type = "layers"
+layers = [
+    "fieldlink_ingest.app",
+    "fieldlink_ingest.api",
+    "fieldlink_ingest.service",
+    "fieldlink_ingest.ports",
+    "fieldlink_ingest.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Domain, ports and use cases know no frameworks, drivers or adapters"
+type = "forbidden"
+source_modules = [
+    "fieldlink_ingest.domain",
+    "fieldlink_ingest.ports",
+    "fieldlink_ingest.service",
+]
+forbidden_modules = [
+    "fastapi",
+    "pydantic",
+    "psycopg",
+    "psycopg_pool",
+    "aio_pika",
+    "jwt",
+    "fieldlink_ingest.adapters",
+    "fieldlink_ingest.config",
+]
+
+[[tool.importlinter.contracts]]
+name = "Adapters depend only inwards (ports, domain), never on use cases or HTTP"
+type = "forbidden"
+source_modules = ["fieldlink_ingest.adapters"]
+forbidden_modules = [
+    "fieldlink_ingest.service",
+    "fieldlink_ingest.api",
+    "fieldlink_ingest.app",
+]
+
+[[tool.importlinter.contracts]]
+name = "HTTP layer reaches storage and messaging only through the use cases"
+type = "forbidden"
+source_modules = ["fieldlink_ingest.api"]
+forbidden_modules = ["fieldlink_ingest.adapters", "psycopg", "psycopg_pool", "aio_pika"]

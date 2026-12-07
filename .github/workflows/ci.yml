@@ -55,6 +55,9 @@ jobs:
           name: playwright-report
           path: e2e/artifacts/
           retention-days: 7
+      - name: Failures as annotations
+        if: failure()
+        run: python3 .github/scripts/annotate_failures.py
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail 200

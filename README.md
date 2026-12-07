@@ -25,10 +25,27 @@ flowchart LR
     ui -- "GET /v1/reports + JWT" --> api
 ```
 
+## Screenshots
+
+| Operator dashboard (React + TypeScript) | Report detail with its GitHub ticket |
+| --- | --- |
+| ![Dashboard: reports from simulated devices with status, severity and ticket links](docs/images/dashboard.png) | ![Detail panel: device, firmware, attributes and the linked issue](docs/images/report-detail.png) |
+| **Keycloak sign-in (authorization code + PKCE)** | **GitHub mock: issues and signed webhook deliveries** |
+| ![Keycloak login page for the fieldlink realm](docs/images/keycloak-login.png) | ![GitHub mock listing the issues the connector opened](docs/images/github-mock.png) |
+| **API docs (OpenAPI, FastAPI)** | **RabbitMQ: work queue and dead-letter queue** |
+| ![Swagger UI for the ingest API](docs/images/api-docs.png) | ![RabbitMQ management UI with reports.ticketing and its DLQ](docs/images/rabbitmq-queues.png) |
+
+Playwright report from the end-to-end suite:
+
+![Playwright HTML report: 8 passed](docs/images/playwright-report.png)
+
+Regenerate them with `scripts/screenshots.sh` (Playwright drives the browser).
+
 ## What it demonstrates
 
 | Area | Where |
 | --- | --- |
+| Clean Architecture (ports and adapters) and SOLID, enforced by tests | [ADR-004](docs/adr/004-clean-architecture.md); `import-linter` contracts in `services/ingest-api/pyproject.toml`; ArchUnit `ArchitectureTest.kt` |
 | REST API design, JSON validation, OpenAPI | `services/ingest-api` (FastAPI + Pydantic; `/docs`) |
 | OAuth2 client credentials, JWT validation (JWKS, `iss`, `aud`, `exp`), scopes | `fieldlink_ingest/auth.py`, `infra/keycloak/fieldlink-realm.json`, [ADR-002](docs/adr/002-oauth2-scopes.md) |
 | OIDC authorisation code + PKCE in a single-page app | `web-ui/` (React 19, TypeScript, Vite, `oidc-client-ts`; served by nginx) |
@@ -50,7 +67,9 @@ Needs Docker with Compose. Works with the classic builder (no buildx). About 2 G
 scripts/up.sh        # build images, start everything, wait until healthy (~2 min first time)
 scripts/demo.sh      # 6 simulated devices send reports (one is replayed to show idempotency)
 scripts/e2e.sh       # Newman (API) then Playwright (UI); `scripts/e2e.sh ui` for one of them
-scripts/test.sh      # unit and contract tests (pytest, JUnit) and the UI type-check, inside Docker
+scripts/test.sh      # unit, contract and architecture tests (pytest + import-linter, JUnit + ArchUnit)
+                     # and the UI type-check, all inside Docker
+scripts/screenshots.sh  # regenerate docs/images with Playwright
 scripts/down.sh      # stop (add --purge to delete data)
 ```
 
@@ -114,12 +133,14 @@ The Postman ticketing steps expect the mock; the rest of the collection works ag
 ```
 contracts/              ReportQueued v1 JSON Schema + sample (shared by Python and Kotlin)
 infra/keycloak/         realm: clients, scopes, audience mappers, demo user
-services/ingest-api/    FastAPI: domain, service, ports, adapters (Postgres, RabbitMQ), API, tests
-services/connector/     Gradle multi-module: core (framework-free) + app (Spring Boot)
+services/ingest-api/    FastAPI, ports and adapters: domain, ports, service (use cases),
+                        adapters (Postgres, RabbitMQ), api (HTTP), app (composition root)
+services/connector/     Gradle multi-module: core (framework-free) + app (Spring Boot:
+                        application, adapters, messaging, config)
 services/github-mock/   GitHub Issues API stand-in with fault injection and webhooks
 services/device-sim/    OAuth2 client that sends reports
 web-ui/                 operator dashboard: React + TypeScript (Vite), nginx proxy to the API
-e2e/                    Playwright + TypeScript browser tests
+e2e/                    Playwright + TypeScript browser tests (and the screenshot script)
 postman/                collection + docker/local environments
 docs/adr/               design decisions
 ```
