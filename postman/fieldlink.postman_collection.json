@@ -1,0 +1,645 @@
+{
+  "info": {
+    "_postman_id": "6f5d3a0e-8c1b-4d2f-9a7e-3b4c5d6e7f80",
+    "name": "FieldLink API",
+    "description": "End-to-end checks for FieldLink: OAuth2 client-credentials tokens from Keycloak, scope enforcement, idempotent report submission, the ticket round-trip through the connector and the GitHub mock, and HMAC-signed webhooks.\n\nRun in order (Collection Runner or Newman). Use the `docker` environment inside the compose network and the `local` environment from the host. The ticketing steps expect the bundled GitHub mock.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "device_token", "value": "" },
+    { "key": "operator_token", "value": "" },
+    { "key": "connector_token", "value": "" },
+    { "key": "report_id", "value": "" },
+    { "key": "idem_key", "value": "" },
+    { "key": "occurred_at", "value": "" },
+    { "key": "device_id", "value": "" },
+    { "key": "ticket_number", "value": "" },
+    { "key": "ticket_url", "value": "" },
+    { "key": "poll_count", "value": "0" }
+  ],
+  "item": [
+    {
+      "name": "1. Identity (Keycloak)",
+      "item": [
+        {
+          "name": "OIDC discovery",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const doc = pm.response.json();",
+                  "pm.test('discovery document is served', () => pm.response.to.have.status(200));",
+                  "pm.test('issuer is the fixed public URL', () => pm.expect(doc.issuer).to.eql('http://localhost:18080/realms/fieldlink'));",
+                  "pm.test('PKCE S256 and client credentials are supported', () => {",
+                  "  pm.expect(doc.code_challenge_methods_supported).to.include('S256');",
+                  "  pm.expect(doc.grant_types_supported).to.include('client_credentials');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{keycloak_url}}/realms/fieldlink/.well-known/openid-configuration"
+          }
+        },
+        {
+          "name": "Device token (client credentials)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token issued', () => pm.response.to.have.status(200));",
+                  "const token = pm.response.json().access_token;",
+                  "pm.collectionVariables.set('device_token', token);",
+                  "// Decode the payload to show what the API will check (it verifies the signature itself).",
+                  "const p = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');",
+                  "const claims = JSON.parse(atob(p + '='.repeat((4 - p.length % 4) % 4)));",
+                  "pm.test('scope reports:write only', () => {",
+                  "  pm.expect(claims.scope.split(' ')).to.include('reports:write');",
+                  "  pm.expect(claims.scope.split(' ')).to.not.include('reports:read');",
+                  "});",
+                  "pm.test('audience is the ingest API', () => pm.expect([].concat(claims.aud)).to.include('fieldlink-ingest'));",
+                  "pm.test('authorized party is the device client', () => pm.expect(claims.azp).to.eql('device-sim'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "client_credentials" },
+                { "key": "client_id", "value": "{{device_client_id}}" },
+                { "key": "client_secret", "value": "{{device_client_secret}}" }
+              ]
+            },
+            "url": "{{keycloak_url}}/realms/fieldlink/protocol/openid-connect/token"
+          }
+        },
+        {
+          "name": "Operator token (client credentials)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token issued', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('operator_token', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "client_credentials" },
+                { "key": "client_id", "value": "{{operator_client_id}}" },
+                { "key": "client_secret", "value": "{{operator_client_secret}}" }
+              ]
+            },
+            "url": "{{keycloak_url}}/realms/fieldlink/protocol/openid-connect/token"
+          }
+        },
+        {
+          "name": "Connector token (client credentials)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token issued', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('connector_token', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "client_credentials" },
+                { "key": "client_id", "value": "{{connector_client_id}}" },
+                { "key": "client_secret", "value": "{{connector_client_secret}}" }
+              ]
+            },
+            "url": "{{keycloak_url}}/realms/fieldlink/protocol/openid-connect/token"
+          }
+        },
+        {
+          "name": "Wrong client secret is rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 and no token', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(['invalid_client', 'unauthorized_client']).to.include(pm.response.json().error);",
+                  "  pm.expect(pm.response.json()).to.not.have.property('access_token');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "client_credentials" },
+                { "key": "client_id", "value": "{{device_client_id}}" },
+                { "key": "client_secret", "value": "not-the-secret" }
+              ]
+            },
+            "url": "{{keycloak_url}}/realms/fieldlink/protocol/openid-connect/token"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Reports API",
+      "item": [
+        {
+          "name": "Health and OpenAPI",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('OpenAPI spec is served', () => pm.response.to.have.status(200));",
+                  "pm.test('spec documents the reports endpoint', () => pm.expect(pm.response.json().paths).to.have.property('/v1/reports'));"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": "{{ingest_url}}/openapi.json" }
+        },
+        {
+          "name": "No token is 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 with a Bearer challenge', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.headers.get('WWW-Authenticate')).to.match(/^Bearer/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{ingest_url}}/v1/reports"
+          }
+        },
+        {
+          "name": "Tampered token is 401",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Change one character in the middle of the signature (the last one may only hold padding bits).",
+                  "const t = pm.collectionVariables.get('device_token');",
+                  "const i = t.length - 20;",
+                  "pm.variables.set('tampered_token', t.slice(0, i) + (t[i] === 'A' ? 'B' : 'A') + t.slice(i + 1));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 invalid_token', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.headers.get('WWW-Authenticate')).to.include('invalid_token');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tampered_token}}", "type": "string" }] },
+            "method": "GET",
+            "url": "{{ingest_url}}/v1/reports"
+          }
+        },
+        {
+          "name": "Invalid payload is 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 names each bad field', () => {",
+                  "  pm.response.to.have.status(422);",
+                  "  const fields = pm.response.json().detail.map(e => e.loc[e.loc.length - 1]);",
+                  "  pm.expect(fields).to.include.members(['severity', 'occurred_at']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{device_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"stb-00042\",\n  \"firmware_version\": \"14.2.7\",\n  \"category\": \"video\",\n  \"severity\": \"urgent\",\n  \"summary\": \"Playback stalls\"\n}"
+            },
+            "url": "{{ingest_url}}/v1/reports"
+          }
+        },
+        {
+          "name": "Submit report",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('idem_key', pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.collectionVariables.set('occurred_at', new Date().toISOString());",
+                  "pm.collectionVariables.set('device_id', 'stb-' + String(Math.floor(Math.random() * 99999)).padStart(5, '0'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "pm.test('201 Created with a Location header', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.headers.get('Location')).to.eql(`/v1/reports/${r.id}`);",
+                  "});",
+                  "pm.test('report is queued for the connector', () => pm.expect(['queued', 'received']).to.include(r.status));",
+                  "pm.test('submitter comes from the token, not the body', () => pm.expect(r.submitted_by).to.eql('device-sim'));",
+                  "pm.collectionVariables.set('report_id', r.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{device_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idem_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{device_id}}\",\n  \"firmware_version\": \"14.2.7\",\n  \"category\": \"video\",\n  \"severity\": \"high\",\n  \"summary\": \"Playback stalls after HDMI resolution change\",\n  \"details\": \"Decoder underflow 3 s after switching 2160p to 1080p.\",\n  \"attributes\": { \"operator\": \"op-uk-1\", \"source\": \"postman\" },\n  \"occurred_at\": \"{{occurred_at}}\"\n}"
+            },
+            "url": "{{ingest_url}}/v1/reports"
+          }
+        },
+        {
+          "name": "Replay with the same Idempotency-Key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 and the same report, not a new one', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('report_id'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{device_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idem_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{device_id}}\",\n  \"firmware_version\": \"14.2.7\",\n  \"category\": \"video\",\n  \"severity\": \"high\",\n  \"summary\": \"Playback stalls after HDMI resolution change\",\n  \"details\": \"Decoder underflow 3 s after switching 2160p to 1080p.\",\n  \"attributes\": { \"operator\": \"op-uk-1\", \"source\": \"postman\" },\n  \"occurred_at\": \"{{occurred_at}}\"\n}"
+            },
+            "url": "{{ingest_url}}/v1/reports"
+          }
+        },
+        {
+          "name": "Same key with a different body is 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('409 Conflict', () => pm.response.to.have.status(409));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{device_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idem_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{device_id}}\",\n  \"firmware_version\": \"14.2.7\",\n  \"category\": \"video\",\n  \"severity\": \"low\",\n  \"summary\": \"A different report\",\n  \"occurred_at\": \"{{occurred_at}}\"\n}"
+            },
+            "url": "{{ingest_url}}/v1/reports"
+          }
+        },
+        {
+          "name": "Device token cannot list reports (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 insufficient_scope', () => {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.headers.get('WWW-Authenticate')).to.include('insufficient_scope');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{device_token}}", "type": "string" }] },
+            "method": "GET",
+            "url": "{{ingest_url}}/v1/reports"
+          }
+        },
+        {
+          "name": "Connector token cannot submit reports (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('403', () => pm.response.to.have.status(403));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{connector_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"stb-00001\",\n  \"firmware_version\": \"14.2.7\",\n  \"category\": \"other\",\n  \"severity\": \"low\",\n  \"summary\": \"Should be refused\",\n  \"occurred_at\": \"{{occurred_at}}\"\n}"
+            },
+            "url": "{{ingest_url}}/v1/reports"
+          }
+        },
+        {
+          "name": "Operator lists reports",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 and the new report is listed', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().map(r => r.id)).to.include(pm.collectionVariables.get('report_id'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{operator_token}}", "type": "string" }] },
+            "method": "GET",
+            "url": "{{ingest_url}}/v1/reports?limit=100"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Ticket round-trip",
+      "item": [
+        {
+          "name": "Wait until ticketed",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Polls once a second; the connector may be waiting out a simulated 429.",
+                  "if (Number(pm.collectionVariables.get('poll_count')) > 0) { setTimeout(() => {}, 1000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "const n = Number(pm.collectionVariables.get('poll_count'));",
+                  "if (!['ticketed', 'failed'].includes(r.status) && n < 45) {",
+                  "  pm.collectionVariables.set('poll_count', n + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set('poll_count', 0);",
+                  "  pm.test('the connector created a ticket', () => {",
+                  "    pm.expect(r.status).to.eql('ticketed');",
+                  "    pm.expect(r.ticket_number).to.be.a('number');",
+                  "    pm.expect(r.ticket_url).to.match(/^https?:\\/\\//);",
+                  "  });",
+                  "  pm.collectionVariables.set('ticket_number', r.ticket_number);",
+                  "  pm.collectionVariables.set('ticket_url', r.ticket_url);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{operator_token}}", "type": "string" }] },
+            "method": "GET",
+            "url": "{{ingest_url}}/v1/reports/{{report_id}}"
+          }
+        },
+        {
+          "name": "Issue exists in GitHub (mock)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const issue = pm.response.json();",
+                  "pm.test('issue is open and labelled', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(issue.state).to.eql('open');",
+                  "  pm.expect(issue.labels.map(l => l.name)).to.include.members(['fieldlink', 'severity:high', 'category:video']);",
+                  "});",
+                  "pm.test('issue body carries the FieldLink reference', () => {",
+                  "  pm.expect(issue.body).to.include('fieldlink-report:' + pm.collectionVariables.get('report_id'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{github_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/vnd.github+json" }],
+            "url": "{{github_url}}/repos/{{github_repo}}/issues/{{ticket_number}}"
+          }
+        },
+        {
+          "name": "Close the issue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('issue closed', () => pm.expect(pm.response.json().state).to.eql('closed'));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{github_token}}", "type": "string" }] },
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/vnd.github+json" }
+            ],
+            "body": { "mode": "raw", "raw": "{ \"state\": \"closed\" }" },
+            "url": "{{github_url}}/repos/{{github_repo}}/issues/{{ticket_number}}"
+          }
+        },
+        {
+          "name": "Wait until resolved (webhook)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["if (Number(pm.collectionVariables.get('poll_count')) > 0) { setTimeout(() => {}, 500); }"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "const n = Number(pm.collectionVariables.get('poll_count'));",
+                  "if (r.status !== 'resolved' && n < 20) {",
+                  "  pm.collectionVariables.set('poll_count', n + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set('poll_count', 0);",
+                  "  pm.test('the signed webhook resolved the report', () => pm.expect(r.status).to.eql('resolved'));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{operator_token}}", "type": "string" }] },
+            "method": "GET",
+            "url": "{{ingest_url}}/v1/reports/{{report_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Webhook security",
+      "item": [
+        {
+          "name": "Bad signature is 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('401', () => pm.response.to.have.status(401));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-GitHub-Event", "value": "issues" },
+              { "key": "X-Hub-Signature-256", "value": "sha256=0000000000000000000000000000000000000000000000000000000000000000" }
+            ],
+            "body": { "mode": "raw", "raw": "{\"action\":\"closed\",\"issue\":{\"html_url\":\"{{ticket_url}}\"}}" },
+            "url": "{{ingest_url}}/v1/webhooks/github"
+          }
+        },
+        {
+          "name": "Signed webhook for an unknown issue is accepted and ignored",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sign exactly the bytes that will be sent, as GitHub does.",
+                  "const crypto = require('crypto-js');",
+                  "const body = JSON.stringify({ action: 'closed', issue: { number: 999999, html_url: 'http://unknown.invalid/issues/999999' } });",
+                  "pm.variables.set('webhook_body', body);",
+                  "pm.variables.set('webhook_signature', 'sha256=' + crypto.HmacSHA256(body, pm.variables.get('webhook_secret')).toString(crypto.enc.Hex));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('202 Accepted (signature valid, nothing to update)', () => pm.response.to.have.status(202));"]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-GitHub-Event", "value": "issues" },
+              { "key": "X-Hub-Signature-256", "value": "{{webhook_signature}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{{webhook_body}}" },
+            "url": "{{ingest_url}}/v1/webhooks/github"
+          }
+        }
+      ]
+    }
+  ]
+}

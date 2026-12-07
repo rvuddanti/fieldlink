@@ -1,0 +1,199 @@
+name: fieldlink
+
+# Sized for a 7 GB WSL2 VM. Host ports start at 18000 so they do not clash with other stacks.
+# Every secret here is a development default; override them in .env (see .env.example).
+
+x-ingest-secrets: &oidc-secrets
+  DEVICE_SIM_CLIENT_SECRET: ${DEVICE_SIM_CLIENT_SECRET:-device-sim-dev-secret}
+  CONNECTOR_CLIENT_SECRET: ${CONNECTOR_CLIENT_SECRET:-connector-dev-secret}
+  OPERATOR_CLI_CLIENT_SECRET: ${OPERATOR_CLI_CLIENT_SECRET:-operator-cli-dev-secret}
+  OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-operator}
+
+services:
+  # ---------------------------------------------------------------- infrastructure
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fieldlink
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fieldlink}
+      POSTGRES_DB: fieldlink
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fieldlink -d fieldlink"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    restart: unless-stopped
+    hostname: rabbitmq # the node name, and so the data directory, must not change between restarts
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-fieldlink}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-fieldlink}
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:15673:15672"
+    mem_limit: 320m
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  # Keycloak (Apache-2.0) is the OAuth2 / OIDC provider. The realm, clients, scopes and the
+  # demo user are imported from infra/keycloak on first start. Dev mode, in-container H2.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      <<: *oidc-secrets
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      # Tokens always carry iss=http://localhost:18080/realms/fieldlink, whether they were
+      # requested from the host or from inside the compose network (backchannel).
+      KC_HOSTNAME: http://localhost:18080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: "-Xms128m -Xmx448m"
+    volumes:
+      - ./infra/keycloak:/opt/keycloak/data/import:ro
+    ports:
+      - "127.0.0.1:18080:8080"
+    mem_limit: 768m
+    healthcheck:
+      # Pure bash: the Keycloak image has no curl. Ready = the management port answers 200.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && IFS= read -r status <&3 && [[ $$status == *' 200 '* ]]"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # ---------------------------------------------------------------- application
+  ingest-api:
+    build:
+      context: .
+      dockerfile: services/ingest-api/Dockerfile
+      target: runtime
+    image: fieldlink/ingest-api:local
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://fieldlink:${POSTGRES_PASSWORD:-fieldlink}@postgres:5432/fieldlink
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-fieldlink}:${RABBITMQ_PASSWORD:-fieldlink}@rabbitmq:5672/
+      OIDC_ISSUER: http://localhost:18080/realms/fieldlink
+      OIDC_JWKS_URL: http://keycloak:8080/realms/fieldlink/protocol/openid-connect/certs
+      OIDC_AUDIENCE: fieldlink-ingest
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-webhook-dev-secret}
+      PUBLIC_BASE_URL: http://localhost:18000
+    ports:
+      - "127.0.0.1:18000:8000"
+    mem_limit: 192m
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  connector:
+    build:
+      context: .
+      dockerfile: services/connector/Dockerfile
+      target: runtime
+    image: fieldlink/connector:local
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx192m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-fieldlink}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-fieldlink}
+      INGEST_URL: http://ingest-api:8000
+      OAUTH_TOKEN_URI: http://keycloak:8080/realms/fieldlink/protocol/openid-connect/token
+      OAUTH_CLIENT_ID: connector
+      OAUTH_CLIENT_SECRET: ${CONNECTOR_CLIENT_SECRET:-connector-dev-secret}
+      GITHUB_API_URL: ${GITHUB_API_URL:-http://github-mock:8090}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-mock-github-token}
+      GITHUB_REPO: ${GITHUB_REPO:-fieldlink-demo/field-reports}
+    ports:
+      - "127.0.0.1:18081:8081"
+    mem_limit: 320m
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+      ingest-api: { condition: service_healthy }
+      github-mock: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081 && printf 'GET /actuator/health HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && IFS= read -r status <&3 && [[ $$status == *' 200 '* ]]"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 20s
+
+  # Stand-in for api.github.com. Point GITHUB_API_URL at the real API to use GitHub instead.
+  github-mock:
+    build:
+      context: services/github-mock
+      target: runtime
+    image: fieldlink/github-mock:local
+    restart: unless-stopped
+    environment:
+      MOCK_GITHUB_TOKEN: ${GITHUB_TOKEN:-mock-github-token}
+      WEBHOOK_URL: http://ingest-api:8000/v1/webhooks/github
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-webhook-dev-secret}
+      PUBLIC_URL: http://localhost:18090
+      MOCK_RATE_LIMIT_EVERY: ${MOCK_RATE_LIMIT_EVERY:-4}
+      MOCK_FAIL_EVERY: ${MOCK_FAIL_EVERY:-0}
+      MOCK_STATE_FILE: /data/issues.json
+    volumes:
+      - mockdata:/data
+    ports:
+      - "127.0.0.1:18090:8090"
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # ---------------------------------------------------------------- tools (docker compose run --rm ...)
+  device-sim:
+    profiles: ["tools"]
+    build:
+      context: services/device-sim
+    image: fieldlink/device-sim:local
+    environment:
+      TOKEN_URL: http://keycloak:8080/realms/fieldlink/protocol/openid-connect/token
+      CLIENT_ID: device-sim
+      CLIENT_SECRET: ${DEVICE_SIM_CLIENT_SECRET:-device-sim-dev-secret}
+      INGEST_URL: http://ingest-api:8000
+
+  newman:
+    profiles: ["tools"]
+    image: postman/newman:6-alpine
+    working_dir: /etc/newman
+    volumes:
+      - ./postman:/etc/newman:ro
+    command:
+      - run
+      - fieldlink.postman_collection.json
+      - --environment=docker.postman_environment.json
+      - --env-var=device_client_secret=${DEVICE_SIM_CLIENT_SECRET:-device-sim-dev-secret}
+      - --env-var=connector_client_secret=${CONNECTOR_CLIENT_SECRET:-connector-dev-secret}
+      - --env-var=operator_client_secret=${OPERATOR_CLI_CLIENT_SECRET:-operator-cli-dev-secret}
+      - --env-var=webhook_secret=${WEBHOOK_SECRET:-webhook-dev-secret}
+      - --env-var=github_token=${GITHUB_TOKEN:-mock-github-token}
+      - --env-var=github_repo=${GITHUB_REPO:-fieldlink-demo/field-reports}
+      - --color=on
+
+volumes:
+  pgdata:
+  rabbitdata:
+  mockdata:

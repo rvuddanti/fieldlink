@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fieldlink:contracts:report-queued:v1",
+  "title": "ReportQueued v1",
+  "description": "Published by ingest-api to exchange fieldlink.reports with routing key report.queued. Consumed by the connector.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "report_id",
+    "device_id",
+    "firmware_version",
+    "category",
+    "severity",
+    "summary",
+    "details",
+    "attributes",
+    "occurred_at",
+    "submitted_by"
+  ],
+  "properties": {
+    "schema": { "const": "fieldlink.report-queued.v1" },
+    "report_id": { "type": "string", "format": "uuid" },
+    "device_id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{3,64}$" },
+    "firmware_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "category": { "enum": ["crash", "network", "video", "remote", "update", "other"] },
+    "severity": { "enum": ["low", "medium", "high", "critical"] },
+    "summary": { "type": "string", "minLength": 3, "maxLength": 200 },
+    "details": { "type": "string", "maxLength": 10000 },
+    "attributes": {
+      "type": "object",
+      "maxProperties": 20,
+      "additionalProperties": { "type": "string", "maxLength": 256 }
+    },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "submitted_by": { "type": "string", "minLength": 1 }
+  }
+}

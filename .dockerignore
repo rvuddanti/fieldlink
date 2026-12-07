@@ -1,0 +1,9 @@
+.git
+.env
+**/build
+**/.gradle
+**/.kotlin
+**/__pycache__
+**/.pytest_cache
+**/.venv
+newman

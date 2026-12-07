@@ -1,0 +1,13 @@
+{
+  "schema": "fieldlink.report-queued.v1",
+  "report_id": "0b6f3c9e-2d41-4a7e-9a55-6f1d2a3b4c5d",
+  "device_id": "stb-00042",
+  "firmware_version": "14.2.7",
+  "category": "video",
+  "severity": "high",
+  "summary": "Playback stalls after HDMI resolution change",
+  "details": "Decoder reports underflow 3 s after switching from 2160p to 1080p.",
+  "attributes": { "operator": "op-uk-1", "hdmi_mode": "1080p50" },
+  "occurred_at": "2026-12-07T09:15:00Z",
+  "submitted_by": "device-sim"
+}
